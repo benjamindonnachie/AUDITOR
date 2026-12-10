@@ -107,8 +107,13 @@ class CondorHistoryCollector:
 
         jobs = await self.query_htcondor_history(schedd_name, parsed_job_id)
 
-        added, failed = 0, 0
+        added, failed, skipped = 0, 0, 0
+        checkpoint = parsed_job_id
         for job in reversed(jobs):
+            current_job_id = (int(job["ClusterId"]), int(job["ProcId"]))
+            if checkpoint is not None and current_job_id <= checkpoint:
+                skipped += 1
+                continue
             try:
                 record = self._generate_record(job)
                 await self.client.add(record)
@@ -125,7 +130,15 @@ class CondorHistoryCollector:
                     job["ClusterId"],
                     job["ProcId"],
                 )
-            self.set_last_job(schedd_name, (job["ClusterId"], job["ProcId"]))
+            self.set_last_job(schedd_name, current_job_id)
+            checkpoint = current_job_id
+        if skipped:
+            self.logger.warning(
+                "Ignored %s history jobs at or before checkpoint %s for %s",
+                skipped,
+                parsed_job_id,
+                schedd_name,
+            )
         self.logger.info(
             f"Added {added} records."
             f"{f' Failed to generate {failed} records.' if failed else ''}"

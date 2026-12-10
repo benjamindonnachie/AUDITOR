@@ -34,3 +34,22 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         collector.client.add.side_effect = RuntimeError("RECORD_EXISTS")
         await collector._collect("synthetic-schedd")
         collector.set_last_job.assert_called_once_with("synthetic-schedd", (2, 0))
+
+    async def test_history_at_or_before_checkpoint_is_ignored(self):
+        collector = self.collector()
+        collector.query_htcondor_history.return_value = [
+            {"ClusterId": 1, "ProcId": 0},
+            {"ClusterId": 0, "ProcId": 9},
+        ]
+        await collector._collect("synthetic-schedd")
+        collector.client.add.assert_not_called()
+        collector.set_last_job.assert_not_called()
+
+    async def test_checkpoint_stays_monotonic_for_unexpected_history_order(self):
+        collector = self.collector()
+        collector.query_htcondor_history.return_value = [
+            {"ClusterId": 3, "ProcId": 0},
+            {"ClusterId": 4, "ProcId": 0},
+        ]
+        await collector._collect("synthetic-schedd")
+        collector.set_last_job.assert_called_once_with("synthetic-schedd", (4, 0))
