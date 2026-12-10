@@ -116,6 +116,15 @@ class CondorHistoryCollector:
             except RecordGenerationException as e:
                 failed += 1
                 self.logger.debug(e.args[0])
+            except RuntimeError as error:
+                if error.args != ("RECORD_EXISTS",):
+                    raise
+                failed += 1
+                self.logger.info(
+                    "Skipping duplicate record for %s.%s",
+                    job["ClusterId"],
+                    job["ProcId"],
+                )
             self.set_last_job(schedd_name, (job["ClusterId"], job["ProcId"]))
         self.logger.info(
             f"Added {added} records."

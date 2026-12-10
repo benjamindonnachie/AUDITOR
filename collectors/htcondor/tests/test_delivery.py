@@ -28,3 +28,9 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         collector = self.collector()
         await collector._collect("synthetic-schedd")
         collector.set_last_job.assert_called_once_with("synthetic-schedd", (2, 0))
+
+    async def test_duplicate_delivery_advances_checkpoint(self):
+        collector = self.collector()
+        collector.client.add.side_effect = RuntimeError("RECORD_EXISTS")
+        await collector._collect("synthetic-schedd")
+        collector.set_last_job.assert_called_once_with("synthetic-schedd", (2, 0))

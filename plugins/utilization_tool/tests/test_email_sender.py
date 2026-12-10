@@ -23,6 +23,7 @@ async def test_send_email_success(mock_getenv, mock_smtp, password, use_tls):
 
     # Mock SMTP instance
     mock_server = MagicMock()
+    mock_server.helo.return_value = (250, b"ready")
     mock_smtp.return_value.__enter__.return_value = mock_server
 
     df = pd.DataFrame({"user": ["test"], "khs23h": [1.23]})
@@ -43,6 +44,8 @@ async def test_send_email_success(mock_getenv, mock_smtp, password, use_tls):
         ]
     else:
         mock_server.starttls.assert_not_called()
+        if not password:
+            mock_server.helo.assert_called_once_with()
 
     if password:
         mock_server.login.assert_called_once_with("sender@test.com", password)
@@ -71,6 +74,7 @@ async def test_email_labels_combine_period_and_filters(mock_getenv, mock_smtp):
         "PASSWORD": None,
     }.get
     server = mock_smtp.return_value.__enter__.return_value
+    server.helo.return_value = (250, b"ready")
 
     await send_email(
         "smtp.test.com",
@@ -154,9 +158,28 @@ async def test_send_email_defaults_to_plain_smtp(mock_getenv, mock_smtp):
         "RECEIVER_EMAIL": "receiver@test.com",
     }.get
     server = mock_smtp.return_value.__enter__.return_value
+    server.helo.return_value = (250, b"ready")
 
     await send_email("smtp.test.com", 25, pd.DataFrame(), MagicMock())
 
     server.starttls.assert_not_called()
     server.login.assert_not_called()
+    server.helo.assert_called_once_with()
     server.send_message.assert_called_once()
+
+
+@pytest.mark.asyncio
+@patch("auditor_utilization_plugin.email_sender.smtplib.SMTP")
+@patch("auditor_utilization_plugin.email_sender.os.getenv")
+async def test_plain_smtp_helo_failure_aborts_delivery(mock_getenv, mock_smtp):
+    mock_getenv.side_effect = {
+        "SENDER_EMAIL": "sender@test.com",
+        "RECEIVER_EMAIL": "receiver@test.com",
+    }.get
+    server = mock_smtp.return_value.__enter__.return_value
+    server.helo.return_value = (550, b"rejected")
+
+    with pytest.raises(smtplib.SMTPHeloError):
+        await send_email("smtp.test.com", 25, pd.DataFrame(), MagicMock())
+
+    server.send_message.assert_not_called()
