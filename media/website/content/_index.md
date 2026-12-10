@@ -1473,6 +1473,7 @@ email:
   enable_email_report: False
   smtp_server: mail.uni-freiburg.de
   smtp_port: 587
+  use_tls: False
 ```
 
 | Parameter                                      | Default           | Description                                                                                                  |
@@ -1492,7 +1493,8 @@ email:
 | `auditor.component_fields_in_record.total_cpu` | `TotalCPU`        | Component field key of the record that specifies the total cpu                                               |
 | `auditor.collector_type`                       | `htcondor`        | Specify the batch system that was used to collect the records in AUDITOR (`htcondor`, `slurm`, `kubernetes`) |
 | `utilization.groupedby`                        | `VOMS`            | Attribute used to group utilization metrics                                                                  |
-| `utilization.grouped_list`                     | `[]`              | List of VOMS for utilization accounting                                                                      |
+| `utilization.grouped_list`                     | `[]`              | Labels used to map grouping values; does not filter records                                                   |
+| `utilization.metadata_filters`                | `{}`              | Metadata keys and exact string values required in each record; all filters must match                         |
 | `utilization.watt_per_core`                    | `4.6`             | Default power consumption (in watts) per CPU core                                                            |
 | `utilization.co2_per_kwh`                      | `0.363`           | CO₂ emission factor in kg CO₂ per kWh                                                                        |
 | `utilization.interval`                         | `10`              | Time interval (in seconds) used for utilization aggregation                                                  |
@@ -1502,17 +1504,66 @@ email:
 | `email.enable_email_report`                    | `False`           | Enable or disable email reporting                                                                            |
 | `email.smtp_server`                            | `None`            | SMTP server used to send email reports                                                                       |
 | `email.smtp_port`                              | `587`             | SMTP server port                                                                                             |
+| `email.use_tls`                               | `False`           | Require STARTTLS with certificate and hostname validation; no plaintext fallback on failure                   |
 
 
-The .env file contains 3 fields for setting up automatic email dispatcher after the summary CSV is created
+#### Filtering records independently of grouping
+
+Use `utilization.metadata_filters` to select records by their metadata before calculating the report. Filters are sent to AUDITOR as part of each daily query, alongside the existing stop-time bounds. Each entry requires an exact, case-sensitive value in the corresponding metadata array. If several entries are supplied, all must match (AND). A missing metadata key does not match. Each key accepts one non-empty string value; lists are not supported. Omit the setting or use `{}` to retain unfiltered reporting.
+
+For example, report individual users at one site:
+
 ```yaml
+utilization:
+  groupedby: user
+  grouped_list: []
+  metadata_filters:
+    site: RHUL-LOCAL
+  file_name: auditor_local_users
+  # Keep the remaining utilisation settings from your configuration.
+```
+
+Alternatively, select a group independently of the output grouping:
+
+```yaml
+  metadata_filters:
+    group: LOCAL
+```
+
+The filter keys must match the metadata keys stored in your records, for example `site`, `site_id`, `group` or `GROUP`. `auditor.site_meta_field` does not select a site value. The `cluster.watt_per_core.site` mapping supplies power estimates, rather than selecting records. `grouped_list` maps matching grouping labels; it is not a record filter. With `groupedby: user`, use `grouped_list: []` to retain individual usernames.
+
+When filters are active, the email subject and HTML heading include them, for example `Monthly Utilisation Report [site=RHUL-LOCAL]` and `Monthly Utilisation Summary [site=RHUL-LOCAL]`. Multiple filters are listed in alphabetical order by metadata key, for example `[group=LOCAL, site=RHUL-LOCAL]`. Reports without filters retain their existing labels.
+
+#### Email reporting
+
+The email dispatcher reads the following environment variables. An example `.env` file is available at `plugins/utilization_tool/configs/.env` in the source repository. The plugin calls `load_dotenv()` without an explicit path; the example under `configs/` is not automatically selected by the YAML configuration path. You can instead export the variables, or supply them through the service or container environment.
+
+`SENDER_EMAIL` and `RECEIVER_EMAIL` must be non-empty. `PASSWORD` is optional: an empty or unset value disables SMTP authentication; a non-empty value enables authentication using `SENDER_EMAIL` as the username.
+
+```dotenv
 SENDER_EMAIL = "example@gmail.com"
 PASSWORD = "password"
 RECEIVER_EMAIL = "example@gmail.com"
 ```
 
-The Utilization plugin can be run as a service or oneshot. If run as a service, it triggers the summary creation once every month which generates the summary report for the previous month.
-If run as oneshot, then you can specify the particular month and the year that you want to generate the report using `--month` and `--year` options
+SMTP authentication and encryption are configured independently. `email.use_tls: False` uses plain SMTP and preserves the existing behaviour when the setting is omitted. Both the report and any supplied authentication credentials are sent without transport encryption in this mode. Set `email.use_tls: True` to require STARTTLS with certificate and hostname validation using the system trust store. A STARTTLS or certificate validation failure aborts delivery; it does not fall back to plaintext. Implicit TLS (SMTP over TLS, usually port 465) is not supported by this setting.
+
+For a trusted internal relay that accepts mail without authentication or encryption, use:
+
+```yaml
+email:
+  enable_email_report: True
+  smtp_server: smtp.internal.example
+  smtp_port: 25
+  use_tls: False
+```
+
+Set `PASSWORD=` or omit `PASSWORD` from the process environment and any loaded `.env` file. The sender and recipient addresses are still required. An internal relay must also permit mail from the reporting host.
+
+The Utilization plugin can run continuously or as a one-shot. Continuous execution generates a report immediately, then repeats after `utilization.interval` seconds; it is not a calendar-month schedule. The RPM's systemd timer instead runs a one-shot on the first day of each month at 03:00, reporting the previous calendar month.
+For a one-shot covering a particular month and year, use `--month`, `--year` and `--oneshot`.
+
+Email report subjects and HTML headings include the reporting month and year, for example `Monthly Utilisation Report - October 2026`. The label follows the selected reporting period, including historical one-shot reports, rather than the date on which the email is sent.
 
 ### pip
 pip package can be installed by `pip install auditor-utilization-plugin` and then run `auditor-utilization-plugin -c config.yaml` to run it as a service.
@@ -1533,6 +1584,23 @@ This is an example and can be changed to any dir you want. Make sure to also spe
 
 ### rpm
 The RPM installs a Python virtual environment including all dependencies into `/opt/auditor_utilization_plugin`. After installation, a systemd unit file is available at: `/usr/lib/systemd/system/auditor_utilization_plugin.service`. A template configuration file is installed at this location `/etc/auditor/auditor_utilization_plugin.yml`. It must be adjusted to match your local setup.
+
+The RPM also installs `auditor_utilization_plugin.timer`. After configuring the plugin, enable the timer rather than the service:
+
+```sh
+# When migrating from the continuously running service:
+systemctl disable --now auditor_utilization_plugin.service
+
+systemctl daemon-reload
+systemctl enable --now auditor_utilization_plugin.timer
+systemctl list-timers --all auditor_utilization_plugin.timer
+```
+
+Review existing service drop-ins that override the execution mode or working directory. Fresh RPM installations apply the host's preset policy to the timer; upgrades require the migration commands above.
+
+The timer runs at 03:00 on the first of each month in the server's local time zone. The service runs with `--oneshot`, so `utilization.interval` is ignored. `Persistent=true` catches up one missed activation after downtime, generating the previous calendar month's report at execution time rather than backfilling all missed months. The service is normally inactive between reports. To request an immediate report, run `systemctl start auditor_utilization_plugin.service`.
+
+The service uses `/var/lib/auditor_utilization_plugin` as its writable working directory. Relative log and output paths resolve there; use absolute paths for input files such as certificates.
 
 # Auditor Clients
 

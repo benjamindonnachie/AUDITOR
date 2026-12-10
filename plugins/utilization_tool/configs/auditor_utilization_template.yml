@@ -23,6 +23,7 @@
 #utilization:
 #  groupedby: VOMS
 #  grouped_list: [production, lcgadmin, ilc, ops]
+#  metadata_filters: {} # Example: {site: RHUL-LOCAL} or {group: LOCAL}
 #  watt_per_core: 4.6
 #  co2_per_kwh: 0.363
 #  interval: 10
@@ -40,3 +41,4 @@
 #  enable_email_report: True
 #  smtp_server: mail.uni-freiburg.de
 #  smtp_port: 587
+#  use_tls: False # Set True to require certificate-validated STARTTLS
