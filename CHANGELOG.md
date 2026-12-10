@@ -11,8 +11,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Security
 
 ### Added
+- Utilisation plugin: Add optional STARTTLS for email reports and support SMTP relays without authentication ([@benjamindonnachie](https://github.com/benjamindonnachie), [#2112](https://github.com/ALU-Schumacher/AUDITOR/issues/2112))
+- Utilisation plugin: Add YAML metadata filters for site, group and other record metadata independently of report grouping, and identify active filters in email subjects and headings ([@benjamindonnachie](https://github.com/benjamindonnachie))
 
 ### Changed
+- Utilisation plugin: Include the reporting month and year in email subjects and headings ([@benjamindonnachie](https://github.com/benjamindonnachie))
 
 ### Removed
 
