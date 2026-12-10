@@ -30,6 +30,7 @@ async def test_send_email_success(mock_getenv, mock_smtp, password, use_tls):
     logger = MagicMock()
 
     await send_email("smtp.test.com", 587, df, logger, use_tls=use_tls)
+    mock_smtp.assert_called_once_with("smtp.test.com", 587, timeout=30)
 
     if use_tls:
         mock_server.starttls.assert_called_once()
