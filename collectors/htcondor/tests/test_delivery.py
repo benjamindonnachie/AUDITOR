@@ -35,21 +35,28 @@ class DeliveryTests(unittest.IsolatedAsyncioTestCase):
         await collector._collect("synthetic-schedd")
         collector.set_last_job.assert_called_once_with("synthetic-schedd", (2, 0))
 
-    async def test_history_at_or_before_checkpoint_is_ignored(self):
+    async def test_late_lower_id_is_delivered(self):
         collector = self.collector()
+        collector.get_last_job.return_value = (4, 0)
         collector.query_htcondor_history.return_value = [
-            {"ClusterId": 1, "ProcId": 0},
-            {"ClusterId": 0, "ProcId": 9},
+            {"ClusterId": 3, "ProcId": 0},
         ]
         await collector._collect("synthetic-schedd")
-        collector.client.add.assert_not_called()
-        collector.set_last_job.assert_not_called()
+        collector.client.add.assert_awaited_once()
+        collector.set_last_job.assert_called_once_with("synthetic-schedd", (3, 0))
 
-    async def test_checkpoint_stays_monotonic_for_unexpected_history_order(self):
+    async def test_checkpoint_follows_history_order(self):
         collector = self.collector()
         collector.query_htcondor_history.return_value = [
             {"ClusterId": 3, "ProcId": 0},
             {"ClusterId": 4, "ProcId": 0},
         ]
         await collector._collect("synthetic-schedd")
-        collector.set_last_job.assert_called_once_with("synthetic-schedd", (4, 0))
+        self.assertEqual(collector.client.add.await_count, 2)
+        self.assertEqual(
+            collector.set_last_job.call_args_list,
+            [
+                unittest.mock.call("synthetic-schedd", (4, 0)),
+                unittest.mock.call("synthetic-schedd", (3, 0)),
+            ],
+        )
