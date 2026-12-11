@@ -57,10 +57,14 @@ async def send_email(
 
         message.attach(MIMEText(body_html, "html"))
 
-        with smtplib.SMTP(smtp_server, smtp_port) as server:
+        with smtplib.SMTP(smtp_server, smtp_port, timeout=30) as server:
             if use_tls:
                 server.starttls(context=ssl.create_default_context())
                 server.ehlo()
+            elif not app_password:
+                code, response = server.helo()
+                if code != 250:
+                    raise smtplib.SMTPHeloError(code, response)
             if app_password:
                 server.login(sender_email, app_password)
             server.send_message(message)

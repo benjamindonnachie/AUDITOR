@@ -109,6 +109,7 @@ class CondorHistoryCollector:
 
         added, failed = 0, 0
         for job in reversed(jobs):
+            current_job_id = (int(job["ClusterId"]), int(job["ProcId"]))
             try:
                 record = self._generate_record(job)
                 await self.client.add(record)
@@ -116,7 +117,16 @@ class CondorHistoryCollector:
             except RecordGenerationException as e:
                 failed += 1
                 self.logger.debug(e.args[0])
-            self.set_last_job(schedd_name, (job["ClusterId"], job["ProcId"]))
+            except RuntimeError as error:
+                if error.args != ("RECORD_EXISTS",):
+                    raise
+                failed += 1
+                self.logger.info(
+                    "Skipping duplicate record for %s.%s",
+                    job["ClusterId"],
+                    job["ProcId"],
+                )
+            self.set_last_job(schedd_name, current_job_id)
         self.logger.info(
             f"Added {added} records."
             f"{f' Failed to generate {failed} records.' if failed else ''}"
